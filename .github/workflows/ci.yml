@@ -1,0 +1,73 @@
+name: CI
+
+# Minimal permissions: the workflow only reads the repository.
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# What CI can and cannot prove:
+#  * It runs the mock-based unit and integration tests (fake osascript/launchctl).
+#  * It CANNOT run a real Apple Notes -> Pages export: hosted macOS runners have
+#    no signed-in iCloud account, no Notes data, no Pages and no Automation
+#    permission. The real end-to-end check is manual (docs/TESTING.md).
+
+jobs:
+  static:
+    name: Syntax, lint and secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Shell lint (shellcheck)
+        run: shellcheck -S warning export-notes lib/zeitplan.sh tests/fakes/osascript tests/fakes/launchctl
+      - name: Bash syntax
+        run: bash -n export-notes && bash -n lib/zeitplan.sh
+      - name: Python syntax
+        run: python3 -W error -m compileall -q lib tests
+      - name: JavaScript syntax (JXA files are plain JS)
+        run: |
+          node --version
+          for f in lib/extract.js lib/to_pages.js tests/js_harness.js; do node --check "$f"; done
+      - name: JSON schema is valid JSON
+        run: python3 -c "import json; json.load(open('docs/export-report.schema.json'))"
+      - name: Secret scan (tracked files and history)
+        run: python3 tests/secret_scan.py --history
+
+  test:
+    name: Tests (mock-based, macOS)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: |
+          sw_vers
+          python3 --version
+          node --version      # fails the job if Node is missing, so JS tests cannot be skipped silently
+          which sips plutil
+      - name: Unit, integration and regression tests
+        run: python3 -m unittest discover -s tests -t . -p 'test_*.py' -v
+
+  negative-tests:
+    name: Negative tests (mutation check)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tests must fail when the code is deliberately broken
+        run: python3 tests/mutation_check.py
