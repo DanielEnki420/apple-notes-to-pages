@@ -165,9 +165,9 @@ The script never reports success unless everything it was asked to do is done.
 
 | Exit code | Status in the report | Meaning |
 |---|---|---|
-| `0` | `success` | Every note is in the document completely (password-protected notes and excluded folders are counted as *skipped*) and every requested output exists |
+| `0` | `success` | Every note that can be exported is in the document completely and every requested output exists. Password-protected notes and excluded folders are **not** in the document: they are counted as *skipped* — check `skipped` in the report, `success` does not mean `skipped` is 0 |
 | `3` | `partial_failure` | The document exists, but notes are missing or incomplete (lost image, unreadable text, unreadable note) or a requested output (e.g. the PDF, or Pages itself) is missing |
-| `1` | `failure` | No usable result: no access to Notes, target not writable, build failed, interrupted, … |
+| `1` | `failure` | No usable result: no access to Notes, target not writable, build failed, interrupted, no note in the document at all (e.g. everything was skipped: `nothing_exported`), … |
 | `2` | – | Wrong usage (unknown option, invalid value) |
 
 Every run writes a machine-readable report to
@@ -213,10 +213,15 @@ problem notes so you can find them; the log file does not.
   URLs and `file:` paths are never fetched or read.
 - Note text is never placed into AppleScript/JXA source or shell commands:
   paths and option values are passed as arguments and validated.
-- The "Recently Deleted" folder is deliberately skipped (change `SKIP_ORDNER`
-  in `export-notes`). The folder is matched **by its English name**; on a
-  system where Notes names it differently it would not be skipped — check the
-  `skipped` count in the report.
+- The "Recently Deleted" folder is deliberately skipped. Notes' scripting
+  interface has no trash property or folder type, so the folder can only be
+  recognised **by name**. `lib/trash_names.py` reads the localized names from
+  Notes' own localization table: English, German (`Zuletzt gelöscht`) and
+  Italian (`Eliminate`) always, plus your system languages. Matching the name
+  to the real folder is derived from that table and **not verified on a real
+  Notes account**; a folder with another name is exported, and a regular folder
+  that happens to carry one of these names is skipped and counted — check
+  `skipped` in the report.
 - **While exporting, your note contents sit in `work/` as plain text** (readable
   by your user only: directories `0700`, files `0600`). That directory is in
   `.gitignore` and must never be committed anywhere. Keep the project folder
@@ -244,7 +249,7 @@ vulnerability.
 | Image that cannot be read / external image | **not included**, visible placeholder in the document, note counted as *partial* |
 | Other attachments (PDF, scans, audio, drawings) | **not included**; placeholder in the document, note counted as *partial*. Detection compares the attachment count Notes reports with what arrives in the text; this heuristic is unverified on real data |
 | Nested folders | read via the account's folder list; whether Notes returns nested folders there is **unverified** |
-| Notes in "Recently Deleted" | skipped on purpose (counted) |
+| Notes in "Recently Deleted" | skipped on purpose (counted); recognised by localized folder name, unverified on real data |
 | Pages-specific fidelity (fonts, spacing, table layout) | determined by Pages' DOCX import; only visible in real Pages — spot-check a few notes |
 
 ## Known limits

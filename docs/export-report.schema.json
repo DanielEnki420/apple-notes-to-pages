@@ -61,7 +61,7 @@
       "properties": {"code": {"$ref": "#/$defs/error_code"}, "count": {"type": "integer"}}
     },
     "warning_code": {"enum": ["locked", "excluded_folder", "image_lost", "attachment_unsupported", "body_unreadable", "test_mode_limited", "pages_fallback_docx"]},
-    "error_code": {"enum": ["read_error", "html_unreadable", "conversion_error", "invalid_manifest_entry", "not_exported", "no_notes_found", "output_failed", "internal_inconsistency", "notes_access_denied", "notes_read_failed", "manifest_unreadable", "build_failed", "docx_invalid", "target_not_writable", "icloud_unavailable", "python_missing", "disk_space", "lock_held", "aborted", "unexpected"]},
+    "error_code": {"enum": ["read_error", "html_unreadable", "conversion_error", "invalid_manifest_entry", "not_exported", "no_notes_found", "nothing_exported", "output_failed", "internal_inconsistency", "notes_access_denied", "notes_read_failed", "manifest_unreadable", "build_failed", "docx_invalid", "target_not_writable", "icloud_unavailable", "python_missing", "disk_space", "lock_held", "aborted", "unexpected"]},
     "reason_code": {"enum": ["locked", "excluded_folder", "image_lost", "attachment_unsupported", "body_unreadable", "html_unreadable", "conversion_error", "invalid_manifest_entry", "read_error", "not_exported"]}
   }
 }

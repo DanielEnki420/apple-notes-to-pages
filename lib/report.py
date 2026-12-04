@@ -41,7 +41,7 @@ WARNING_CODES = (
 )
 ERROR_CODES = (
     'read_error', 'html_unreadable', 'conversion_error',
-    'invalid_manifest_entry', 'not_exported', 'no_notes_found',
+    'invalid_manifest_entry', 'not_exported', 'no_notes_found', 'nothing_exported',
     'output_failed', 'internal_inconsistency',
     # fatale Ursachen (von export-notes gesetzt)
     'notes_access_denied', 'notes_read_failed', 'manifest_unreadable',
@@ -148,10 +148,14 @@ def build_report(man, rep, outputs, requested, mode, fatal, started_ms):
         add(errors, fatal if fatal in ERROR_CODES else 'unexpected')
     if detected == 0 and not fatal:
         add(errors, 'no_notes_found')
+    # Alles uebersprungen (nur gesperrte Notizen / nur ausgeschlossene Ordner):
+    # es ist keine einzige Notiz im Dokument. Das ist kein Erfolg.
+    if detected > 0 and counts['complete'] + counts['partial'] == 0 \
+            and not counts['failed'] and not fatal:
+        add(errors, 'nothing_exported')
 
     # ---- Gesamtstatus ----
-    if fatal or detected == 0 or not ok_formats \
-            or (counts['complete'] + counts['partial'] == 0 and counts['failed'] > 0):
+    if fatal or not ok_formats or counts['complete'] + counts['partial'] == 0:
         status = 'failure'
     elif counts['failed'] or counts['partial'] or missing:
         status = 'partial_failure'
@@ -219,8 +223,7 @@ def validate_report(r):
     if r['status'] == 'success':
         if r['failed'] or r['exported_partial'] or nicht_ok or r['errors']:
             fail('status success trotz Fehlern/Teilexporten')
-    if r['status'] != 'failure' and r['exported_complete'] + r['exported_partial'] == 0 \
-            and r['notes_detected'] > 0 and r['failed']:
+    if r['status'] != 'failure' and r['exported_complete'] + r['exported_partial'] == 0:
         fail('status ohne exportierte Notiz muss failure sein')
     # Kein Freitext: der Bericht darf keine unbekannten Felder tragen.
     erlaubt_keys = set(REQUIRED_KEYS)
@@ -295,8 +298,11 @@ def render(report, titles, lang, redact, size_text=None):
     st = report['status']
     if st == 'success':
         if report['skipped']:
-            p(t('  → Vollstaendig bis auf %d bewusst uebersprungene Notiz(en).',
-                '  → Complete except for %d deliberately skipped note(s).') % report['skipped'])
+            p(t('  → NICHT vollstaendig: %d Notiz(en) bewusst uebersprungen und NICHT im '
+                'Dokument (siehe "uebersprungen" oben); alle uebrigen sind enthalten.',
+                '  → NOT complete: %d note(s) deliberately skipped and NOT in the '
+                'document (see "skipped" above); all others are included.')
+              % report['skipped'])
         else:
             p(t('  → Vollstaendig: jede gefundene Notiz ist im Dokument enthalten.',
                 '  → Complete: every note found is present in the document.'))

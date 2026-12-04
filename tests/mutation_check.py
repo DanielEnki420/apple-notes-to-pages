@@ -26,6 +26,7 @@ SAFE = 'tests.test_safe_move'
 BUILD = 'tests.test_build_docx'
 JS = 'tests.test_js'
 INT = 'tests.test_export_integration'
+TRASH = 'tests.test_trash_names'
 
 ESC_ATTR_OLD = "return esc(t).replace('\"', '&quot;').replace(\"'\", '&apos;')"
 
@@ -92,6 +93,13 @@ MUTATIONS = [
     ('M20', 'stale manifest of an earlier run is reused when extraction writes nothing', 'export-notes',
      'rm -f -- "$WORK/manifest.json" "$WORK/report.json" "$WORK/outputs.tsv" "$WORK/stage.txt"\n',
      'rm -f -- "$WORK/outputs.tsv" "$WORK/stage.txt"\n', [INT + '.TestFailures']),
+    ('M21', 'trash folder only recognised by its English name', 'lib/trash_names.py',
+     "FEST = ['Recently Deleted', 'Zuletzt gelöscht', 'Eliminate']\nIMMER = ('en', 'de', 'it')",
+     "FEST = ['Recently Deleted']\nIMMER = ('en',)", [TRASH, INT + '.TestPartial']),
+    ('M22', 'export with every note skipped reported as success', 'lib/report.py',
+     "if fatal or not ok_formats or counts['complete'] + counts['partial'] == 0:",
+     "if fatal or not ok_formats or (counts['complete'] + counts['partial'] == 0 and counts['failed'] > 0):",
+     [REPORT, INT + '.TestPartial']),
 ]
 
 

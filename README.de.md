@@ -169,9 +169,9 @@ Das Script meldet nur dann Erfolg, wenn alles Angeforderte erledigt ist.
 
 | Exit-Code | Status im Bericht | Bedeutung |
 |---|---|---|
-| `0` | `success` | Jede Notiz steht vollständig im Dokument (passwortgeschützte Notizen und ausgeschlossene Ordner zählen als *übersprungen*), und jede angeforderte Ausgabe existiert |
+| `0` | `success` | Jede exportierbare Notiz steht vollständig im Dokument, und jede angeforderte Ausgabe existiert. Passwortgeschützte Notizen und ausgeschlossene Ordner stehen **nicht** im Dokument: sie zählen als *übersprungen* — prüfe `skipped` im Bericht, `success` heißt nicht, dass `skipped` 0 ist |
 | `3` | `partial_failure` | Das Dokument existiert, aber Notizen fehlen oder sind unvollständig (Bild verloren, Text nicht lesbar, Notiz nicht lesbar) oder eine angeforderte Ausgabe (z. B. PDF oder Pages selbst) fehlt |
-| `1` | `failure` | Kein brauchbares Ergebnis: kein Zugriff auf Notizen, Ziel nicht beschreibbar, Aufbau fehlgeschlagen, abgebrochen, … |
+| `1` | `failure` | Kein brauchbares Ergebnis: kein Zugriff auf Notizen, Ziel nicht beschreibbar, Aufbau fehlgeschlagen, abgebrochen, gar keine Notiz im Dokument (z. B. alles übersprungen: `nothing_exported`), … |
 | `2` | – | Falsche Bedienung (unbekannte Option, ungültiger Wert) |
 
 Jeder Lauf schreibt einen maschinenlesbaren Bericht nach
@@ -198,10 +198,15 @@ Titel betroffener Notizen, damit du sie findest; das Protokoll enthält sie nich
   Bildadressen und `file:`-Pfade werden nie geladen oder gelesen.
 - Notiztext landet nie im AppleScript-/JXA-Code oder in Shell-Befehlen: Pfade
   und Optionswerte werden als Argumente übergeben und geprüft.
-- Der Ordner „Zuletzt gelöscht“ bleibt bewusst außen vor (in `export-notes`
-  über `SKIP_ORDNER` änderbar). Er wird **über den englischen Namen** erkannt;
-  heißt er auf deinem System anders, würde er nicht übersprungen — prüfe die
-  Zahl `skipped` im Bericht.
+- Der Ordner „Zuletzt gelöscht“ bleibt bewusst außen vor. Die Skript-Schnittstelle
+  von Notizen kennt weder eine Papierkorb-Eigenschaft noch einen Ordnertyp; der
+  Ordner lässt sich daher nur **über den Namen** erkennen. `lib/trash_names.py`
+  liest die lokalisierten Namen aus der Lokalisierungstabelle von Notizen selbst:
+  Englisch, Deutsch (`Zuletzt gelöscht`) und Italienisch (`Eliminate`) immer,
+  dazu deine Systemsprachen. Dass der Ordner in Notizen genau so heißt, ist aus
+  dieser Tabelle abgeleitet und **an keinem echten Notizen-Konto geprüft**; ein
+  Ordner mit anderem Namen wird exportiert, und ein normaler Ordner mit einem
+  dieser Namen würde übersprungen und gezählt — prüfe `skipped` im Bericht.
 - **Während des Exports liegen deine Notizinhalte im Klartext in `work/`** —
   lesbar nur für deinen Benutzer (Ordner `0700`, Dateien `0600`). Das Verzeichnis
   steht in `.gitignore` und darf nirgendwo eingecheckt werden. Liegt der
@@ -228,7 +233,7 @@ Bedrohungsmodell und Meldeweg für Schwachstellen: [SECURITY.md](SECURITY.md).
 | Nicht lesbares / externes Bild | **nicht enthalten**, sichtbarer Platzhalter im Dokument, Notiz zählt als *teilweise* |
 | Andere Anhänge (PDF, Scans, Audio, Zeichnungen) | **nicht enthalten**; Platzhalter im Dokument, Notiz zählt als *teilweise*. Die Erkennung vergleicht die von Notizen gemeldete Anhangzahl mit dem, was im Text ankommt; diese Heuristik ist an echten Daten ungeprüft |
 | Verschachtelte Ordner | über die Ordnerliste des Kontos gelesen; ob Notizen dort verschachtelte Ordner liefert, ist **ungeprüft** |
-| Notizen in „Zuletzt gelöscht“ | bewusst übersprungen (gezählt) |
+| Notizen in „Zuletzt gelöscht“ | bewusst übersprungen (gezählt); Erkennung über den lokalisierten Ordnernamen, an echten Daten ungeprüft |
 | Pages-Darstellung (Schriften, Abstände, Tabellenlayout) | bestimmt der DOCX-Import von Pages; nur in echtem Pages sichtbar — ein paar Notizen stichprobenartig prüfen |
 
 ## Bekannte Grenzen

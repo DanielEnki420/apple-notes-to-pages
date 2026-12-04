@@ -157,7 +157,10 @@ HILFE_EN
 
 ZIEL_ORDNER="$HOME/Library/Mobile Documents/com~apple~CloudDocs/Apple Notes Export"
 ZIEL_NAME=""   # haengt von der Sprache ab, siehe unten
-SKIP_ORDNER="Recently Deleted"     # Papierkorb bleibt aussen vor
+# Papierkorb bleibt aussen vor. Notes hat dafuer keine sprachunabhaengige Kennung
+# (siehe lib/trash_names.py); die Namen kommen aus der Notes-Lokalisierung.
+SKIP_ORDNER="$(python3 "$HIER/lib/trash_names.py" 2>/dev/null)"
+[ -n "$SKIP_ORDNER" ] || SKIP_ORDNER="Recently Deleted,Zuletzt gelöscht,Eliminate"
 PAGES_BOX="$HOME/Library/Mobile Documents/com~apple~Pages/Documents"
 
 MODUS="all"; LIMIT=0; MIT_PAGES=1; REIHENFOLGE="tagebuch"; FORMATE="pages"

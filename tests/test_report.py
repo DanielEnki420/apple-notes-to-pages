@@ -64,6 +64,17 @@ class TestStatusMatrix(unittest.TestCase):
         codes = {w['code']: w['count'] for w in r['warnings']}
         self.assertEqual((codes['locked'], codes['excluded_folder']), (1, 4))
 
+    def test_everything_skipped_is_failure_with_nothing_exported(self):
+        r = build([res(0, 'skipped', ['locked'])], skipped=[{'folder': 'Recently Deleted', 'count': 2}])
+        self.assertEqual((r['status'], r['skipped'], r['exported_complete']), ('failure', 3, 0))
+        self.assertIn('nothing_exported', [e['code'] for e in r['errors']])
+
+    def test_validator_rejects_success_without_any_exported_note(self):
+        r = build([res(0)])
+        r.update(exported_complete=0, skipped=1)
+        with self.assertRaises(ValueError):
+            R.validate_report(r)
+
     def test_requested_output_missing_downgrades_success(self):
         r = build([res(0)], outputs=[{'format': 'pages', 'status': 'ok', 'file': 'a.pages'},
                                      {'format': 'pdf', 'status': 'failed', 'error': 'output_failed'}],

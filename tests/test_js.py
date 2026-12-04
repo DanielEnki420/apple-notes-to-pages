@@ -95,6 +95,14 @@ class TestExtract(JsCase):
         self.assertEqual(man['total'], 1)
         self.assertEqual((man['skipped'][0]['folder'], man['skipped'][0]['count']), ('Recently Deleted', 3))
 
+    def test_several_trash_names_are_all_excluded(self):
+        res, man, _ = self.run_extract(
+            [{'name': 'Notes', 'notes': [n(0)]}, {'name': 'Zuletzt gelöscht', 'notes': [n(1), n(2)]},
+             {'name': 'Eliminate', 'notes': [n(3)]}],
+            skip='Recently Deleted,Zuletzt gelöscht,Eliminate')
+        self.assertEqual(man['total'], 1)
+        self.assertEqual(sum(s['count'] for s in man['skipped']), 3)
+
     def test_write_failure_is_reported_as_error(self):
         res, man, _ = self.run_extract([{'name': 'Notes', 'notes': [n(0), n(1)]}], failWrite='00001.html')
         self.assertEqual(len(man['errors']), 1)

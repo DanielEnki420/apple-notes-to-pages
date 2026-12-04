@@ -240,6 +240,41 @@ class TestPartial(Base):
         self.assertEqual((rep['notes_detected'], rep['skipped'], rep['exported_complete']), (5, 4, 1))
         self.assertIn('deliberately skipped', p.stdout)
 
+    def test_skipped_notes_are_not_presented_as_complete(self):
+        self.fixture_with([note(0, 'A', '<div>x</div>'), note(1, 'Locked', '', locked=True)])
+        p = self.run_export('--docx')
+        rep = self.only_report()
+        self.assertEqual((rep['status'], rep['skipped'], rep['exported_complete']), ('success', 1, 1))
+        self.assertIn('NOT complete', p.stdout)
+        self.assertNotIn('Complete:', p.stdout)
+        self.assertIn('locked', [w['code'] for w in rep['warnings']])
+        self.assertEqual([n['status'] for n in rep['incomplete_notes']], ['skipped'])
+
+    def test_only_excluded_folder_notes_is_a_failure_not_success(self):
+        self.fixture_with([], skipped=[{'folder': 'Recently Deleted', 'account': 'x', 'count': 3,
+                                        'reason': 'per Konfiguration ausgeschlossen'}])
+        p = self.run_export('--docx')
+        self.assertEqual(p.returncode, 1, p.stdout)
+        rep = self.only_report()
+        self.assertEqual((rep['status'], rep['skipped'], rep['exported_complete']), ('failure', 3, 0))
+        self.assertIn('nothing_exported', [e['code'] for e in rep['errors']])
+        self.assertNotIn('Complete', p.stdout.replace('NOT complete', ''))
+
+    def test_only_locked_notes_is_a_failure_not_success(self):
+        self.fixture_with([note(0, 'Locked', '', locked=True)])
+        p = self.run_export('--docx')
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertEqual(self.only_report()['status'], 'failure')
+
+    def test_trash_folder_names_are_passed_to_extract_in_every_language(self):
+        self.fixture_with(simple(1))
+        self.run_export('--docx', EXPORT_NOTES_SYSLANGS='fr-FR')
+        with open(self.call_log, encoding='utf-8') as fh:
+            calls = [l for l in fh if 'extract.js' in l]
+        self.assertTrue(calls)
+        for name in ('Recently Deleted', 'Zuletzt gelöscht', 'Eliminate'):
+            self.assertIn(name, calls[0])
+
     def test_requested_pdf_missing_is_partial(self):  # scenario 3/16
         self.fixture_with(simple(1))
         p = self.run_export('--formats', 'pages,pdf', FAKE_PAGES='fmtfail')
@@ -367,6 +402,7 @@ class TestLockAndModes(Base):
     def hold_foreign_lock(self):
         os.makedirs(os.path.join(self.proj, 'work'), exist_ok=True)
         sleeper = subprocess.Popen(['sleep', '30'])
+        self.addCleanup(sleeper.wait)      # registered first = runs last: reap after kill
         self.addCleanup(sleeper.kill)
         with open(self.lock(), 'w') as fh:
             fh.write('%d some-token\n' % sleeper.pid)

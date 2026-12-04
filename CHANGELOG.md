@@ -11,7 +11,12 @@ The project has no tagged release yet; entries below describe the
   `3` partial (notes or requested outputs missing). Before, almost every run
   that got as far as the summary exited `0`.
 - Password-protected notes are reported as **skipped** (`locked`) instead of
-  being counted as exported.
+  being counted as exported. A run in which *every* note was skipped (only
+  locked notes, only excluded folders) is a `failure` (`nothing_exported`), not
+  a success; the console no longer says "Complete" when notes were skipped.
+- The "Recently Deleted" folder is recognised by the localized names from Notes'
+  own localization table (`lib/trash_names.py`: English, German, Italian always,
+  plus the system languages) instead of the English name only.
 - A requested output that is missing (PDF, EPUB, … or Pages itself with DOCX
   fallback) makes the run `partial_failure` instead of "Complete".
 - Stricter option validation: `--at` must be `00:00`–`23:59` (`29:00` and
@@ -63,3 +68,6 @@ The project has no tagged release yet; entries below describe the
 ### Known limitations
 - Real Apple Notes/Pages end-to-end behaviour was **not** re-verified in this
   change (mock-based tests only). See `docs/TESTING.md` for the manual checklist.
+- Trash detection is by name only (Notes.sdef has no trash property or folder
+  type). That Notes shows the folder under the name from its localization table
+  is derived, not checked against a real Notes account.
