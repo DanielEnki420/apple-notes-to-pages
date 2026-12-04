@@ -1,10 +1,14 @@
 # Changelog
 
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
-The project has no tagged release yet; entries below describe the
-`fix/quality-security-hardening` work against `main` at `f858693`.
+Release 0.2.0 is the first tagged release. It contains the quality, security and
+reliability hardening merged in
+[#1](https://github.com/DanielEnki420/apple-notes-to-pages/pull/1), against `main`
+at `f858693`.
 
-## [Unreleased] — proposed 0.2.0
+## [Unreleased]
+
+## [0.2.0] — 2026-12-04
 
 ### Changed (behaviour that scripts may notice)
 - **Exit codes now mean something.** `0` complete, `1` failed, `2` usage error,
