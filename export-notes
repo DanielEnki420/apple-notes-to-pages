@@ -541,7 +541,7 @@ if [ "$MIT_PAGES" = "1" ]; then
   # schreiben. Deshalb dort unter eindeutigem Arbeitsnamen sichern und die
   # fertige Datei anschliessend ans Ziel verschieben.
   if mit_zeitlimit 1800 "$WORK/stage.txt" osascript -l JavaScript "$HIER/lib/to_pages.js" \
-       "$DOCX" "$STAGE_BASE" "$PAGES_BOX" "$FORMATE" "$BILDQUALITAET"; then
+       "$DOCX" "$STAGE_BASE" "$PAGES_BOX" "$FORMATE" "$BILDQUALITAET" "$SPRACHE"; then
     # Jede Zeile: <format><Tab><Pfad>  — ans Ziel verschieben
     while IFS=$'\t' read -r FMT QUELLE; do
       [ -z "${QUELLE:-}" ] && continue
