@@ -1,0 +1,8 @@
+#!/bin/bash
+# Test double for launchctl — MOCK. Never touches the real launchd of the user.
+[ -n "${FAKE_CALL_LOG:-}" ] && echo "launchctl $*" >>"$FAKE_CALL_LOG"
+case "${1:-}" in
+  bootstrap|load|bootout|unload) [ "${FAKE_LAUNCHCTL:-ok}" = "fail" ] && exit 1; exit 0 ;;
+  list) exit 0 ;;
+esac
+exit 0

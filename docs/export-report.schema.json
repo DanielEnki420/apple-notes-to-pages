@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "export-report.schema.json",
+  "title": "export-notes report (schema_version 1.0)",
+  "description": "Written to logs/export_<timestamp>.report.json after every run. Contains only counters, status values, error/warning codes and note indices — never titles, note content or full paths. The authoritative validation is validate_report() in lib/report.py; tests/test_report.py checks that this file and the code agree.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "status", "mode", "notes_detected", "exported_complete", "exported_partial", "skipped", "failed", "images_included", "duration_ms", "outputs", "warnings", "errors", "incomplete_notes", "generated_at"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "status": {
+      "enum": ["success", "partial_failure", "failure"],
+      "description": "success: no failed/partial notes and every requested output exists (skipped notes allowed). partial_failure: something is missing or incomplete. failure: no usable result. Exit codes: 0 / 3 / 1."
+    },
+    "mode": {"enum": ["all", "test"]},
+    "notes_detected": {"type": "integer", "minimum": 0, "description": "Always equals exported_complete + exported_partial + skipped + failed."},
+    "exported_complete": {"type": "integer", "minimum": 0},
+    "exported_partial": {"type": "integer", "minimum": 0, "description": "In the document, but with loss (image, attachment, unreadable text)."},
+    "skipped": {"type": "integer", "minimum": 0, "description": "Deliberately not exported: password-protected notes and notes in excluded folders."},
+    "failed": {"type": "integer", "minimum": 0, "description": "Not in the document."},
+    "images_included": {"type": "integer", "minimum": 0},
+    "duration_ms": {"type": "integer", "minimum": 0},
+    "generated_at": {"type": "string"},
+    "outputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["format", "status"],
+        "properties": {
+          "format": {"enum": ["pages", "pdf", "epub", "word", "text", "docx"]},
+          "status": {"enum": ["ok", "failed"]},
+          "file": {"type": "string", "description": "File name only."},
+          "error": {"type": "string"}
+        }
+      }
+    },
+    "warnings": {"type": "array", "items": {"$ref": "#/$defs/counted_warning"}},
+    "errors": {"type": "array", "items": {"$ref": "#/$defs/counted_error"}},
+    "incomplete_notes": {
+      "type": "array",
+      "description": "Every note that is not 'complete', by index in the extraction order.",
+      "items": {
+        "type": "object",
+        "required": ["index", "status", "reasons"],
+        "properties": {
+          "index": {"type": ["integer", "null"]},
+          "status": {"enum": ["partial", "skipped", "failed"]},
+          "reasons": {"type": "array", "items": {"$ref": "#/$defs/reason_code"}}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "counted_warning": {
+      "type": "object", "required": ["code", "count"],
+      "properties": {"code": {"$ref": "#/$defs/warning_code"}, "count": {"type": "integer"}}
+    },
+    "counted_error": {
+      "type": "object", "required": ["code", "count"],
+      "properties": {"code": {"$ref": "#/$defs/error_code"}, "count": {"type": "integer"}}
+    },
+    "warning_code": {"enum": ["locked", "excluded_folder", "image_lost", "attachment_unsupported", "body_unreadable", "test_mode_limited", "pages_fallback_docx"]},
+    "error_code": {"enum": ["read_error", "html_unreadable", "conversion_error", "invalid_manifest_entry", "not_exported", "no_notes_found", "output_failed", "internal_inconsistency", "notes_access_denied", "notes_read_failed", "manifest_unreadable", "build_failed", "docx_invalid", "target_not_writable", "icloud_unavailable", "python_missing", "disk_space", "lock_held", "aborted", "unexpected"]},
+    "reason_code": {"enum": ["locked", "excluded_folder", "image_lost", "attachment_unsupported", "body_unreadable", "html_unreadable", "conversion_error", "invalid_manifest_entry", "read_error", "not_exported"]}
+  }
+}

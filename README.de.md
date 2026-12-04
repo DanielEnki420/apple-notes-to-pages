@@ -48,19 +48,33 @@ Bilder benutzt; andernfalls übernimmt `sips` diese Aufgabe — ein
 macOS-Bordmittel, das Größen ermitteln, skalieren und Formate wandeln kann.
 Beide Wege sind getestet.
 
-**Beim ersten Lauf** fragt macOS einmalig nach der Erlaubnis, Notizen und Pages
-zu steuern. Beide Rückfragen bestätigen — ohne sie kann das Script die Notizen
-nicht lesen. Nachsehen lässt sich das später unter Systemeinstellungen →
-Datenschutz & Sicherheit → Automation.
+**macOS-Berechtigungen.** Beim ersten Lauf fragt macOS einmalig, ob das Programm
+Notizen und Pages steuern darf (Systemeinstellungen → Datenschutz & Sicherheit →
+**Automation**, für die App, aus der du das Script startest, z. B. Terminal).
+Beide Rückfragen bestätigen — ohne sie kann das Script keine Notizen lesen und
+bricht mit klarer Meldung und Exit-Code 1 ab. Es versucht nie, diese Schutzmechanismen
+zu umgehen. iCloud Drive muss aktiviert sein, weil das Ergebnis unter
+`iCloud Drive/Apple Notes Export/` landet.
 
 ## Getestet mit
 
-Entwickelt und überprüft auf **macOS 26.6 mit Pages 15.3**, gegen einen
-einzelnen iCloud-Account mit rund 270 Notizen. Auf älteren macOS-Versionen
-sollte es ebenfalls laufen — die benutzten Schnittstellen (Notizen- und
-Pages-Scripting, `sips`) gibt es seit Jahren —, geprüft ist das aber nicht.
-Dasselbe gilt für andere Kontotypen (Gmail, Exchange, „Auf meinem Mac“),
-geteilte Notizen und deutlich größere Bestände.
+**Echter Ende-zu-Ende-Lauf** (Apple Notizen → Pages, echte Daten): vom Autor
+entwickelt und geprüft auf **macOS 26.6 mit Pages 15.3** an einem einzelnen
+iCloud-Konto mit rund 270 Notizen. Nur diese Kombination ist mit den echten
+Programmen überprüft. Auf älteren macOS-Versionen sollte es laufen — die
+verwendeten Schnittstellen (Skripting von Notizen und Pages, `sips`) gibt es seit
+Jahren —, aber das ist ungeprüft; ebenso andere Kontotypen (Gmail, Exchange,
+„Auf meinem Mac“), geteilte Notizen und sehr viel größere Bestände.
+
+**Automatische Tests** (synthetische Notizen, *gemockte* Notizen/Pages) prüfen
+Logik, Fehlerbehandlung, Sicherheitsprüfungen und Bericht. Sie liefen auf macOS
+27.2.1 mit Python 3.15.2 und Node 22. Sie beweisen nicht, dass ein echter Export
+auf einer bestimmten macOS-/Pages-Version funktioniert — was die Tests zeigen und
+was nicht, steht in [docs/TESTING.md](docs/TESTING.md) samt manueller
+Ende-zu-Ende-Checkliste.
+
+Wer auf einem anderen System Probleme hat: Ein Issue mit macOS- und
+Pages-Version hilft wirklich weiter.
 
 ## Benutzung
 
@@ -149,25 +163,80 @@ Pages kann zusätzlich sein eigenes, automatisch gepflegtes Inhaltsverzeichnis
 einblenden: **Ansicht → Inhaltsverzeichnis einblenden**. Das funktioniert, weil
 alle Notiztitel echte Überschrift-1-Absätze sind.
 
+## Exit-Codes und Exportbericht
+
+Das Script meldet nur dann Erfolg, wenn alles Angeforderte erledigt ist.
+
+| Exit-Code | Status im Bericht | Bedeutung |
+|---|---|---|
+| `0` | `success` | Jede Notiz steht vollständig im Dokument (passwortgeschützte Notizen und ausgeschlossene Ordner zählen als *übersprungen*), und jede angeforderte Ausgabe existiert |
+| `3` | `partial_failure` | Das Dokument existiert, aber Notizen fehlen oder sind unvollständig (Bild verloren, Text nicht lesbar, Notiz nicht lesbar) oder eine angeforderte Ausgabe (z. B. PDF oder Pages selbst) fehlt |
+| `1` | `failure` | Kein brauchbares Ergebnis: kein Zugriff auf Notizen, Ziel nicht beschreibbar, Aufbau fehlgeschlagen, abgebrochen, … |
+| `2` | – | Falsche Bedienung (unbekannte Option, ungültiger Wert) |
+
+Jeder Lauf schreibt einen maschinenlesbaren Bericht nach
+`logs/export_<Zeitstempel>.report.json` (Schema:
+[docs/export-report.schema.json](docs/export-report.schema.json)). Beispiel und
+Feldbeschreibung stehen in der [englischen README](README.md#exit-codes-and-the-export-report).
+Immer gilt: `exported_complete + exported_partial + skipped + failed =
+notes_detected`. Der Bericht enthält nur Zähler, Codes und Notiz-Indizes — keine
+Titel, keinen Text, keine Pfade. Die Zusammenfassung in der Konsole zeigt die
+Titel betroffener Notizen, damit du sie findest; das Protokoll enthält sie nicht.
+
 ## Sicherheit
 
 - Es wird **ausschließlich lesend** auf Apple Notizen zugegriffen. Keine Notiz
   wird verändert, verschoben oder gelöscht.
-- Vorhandene Exporte werden **nie überschrieben**. Existiert die Zieldatei
-  bereits, entsteht `Apple Notes Gesamtexport (2).pages` und so weiter.
+- Vorhandene Dateien werden **nie überschrieben**. Das Ergebnis wird mit einer
+  atomaren „scheitert, wenn es existiert“-Umbenennung abgelegt; existiert
+  `Apple Notes Gesamtexport.pages`, entsteht `Apple Notes Gesamtexport (2).pages`
+  und so weiter. Das gilt auch für die Zwischendateien im Pages-Ordner: sie
+  tragen einen je Lauf eindeutigen Namen, und aufgeräumt werden ausschließlich
+  genau diese Namen.
 - Keine Netzwerkzugriffe, keine Fremddienste. Es wird nichts nachinstalliert.
-- **Während des Exports liegen deine Notizinhalte im Klartext in `work/`.**
-  Das Verzeichnis steht in `.gitignore` und darf nirgendwo eingecheckt werden.
-  `./export-notes --cleanup` entfernt es; das fertige Dokument bleibt.
+  Bilder stammen nur aus der Notiz selbst (`data:`-Inhalt); externe
+  Bildadressen und `file:`-Pfade werden nie geladen oder gelesen.
+- Notiztext landet nie im AppleScript-/JXA-Code oder in Shell-Befehlen: Pfade
+  und Optionswerte werden als Argumente übergeben und geprüft.
 - Der Ordner „Zuletzt gelöscht“ bleibt bewusst außen vor (in `export-notes`
-  über `SKIP_ORDNER` änderbar).
+  über `SKIP_ORDNER` änderbar). Er wird **über den englischen Namen** erkannt;
+  heißt er auf deinem System anders, würde er nicht übersprungen — prüfe die
+  Zahl `skipped` im Bericht.
+- **Während des Exports liegen deine Notizinhalte im Klartext in `work/`** —
+  lesbar nur für deinen Benutzer (Ordner `0700`, Dateien `0600`). Das Verzeichnis
+  steht in `.gitignore` und darf nirgendwo eingecheckt werden. Liegt der
+  Projektordner in einem synchronisierten Ordner, werden diese Kopien mit
+  synchronisiert. `./export-notes --cleanup` entfernt sie; das fertige Dokument
+  und die inhaltsfreien JSON-Berichte bleiben.
+- Protokolle enthalten Zähler, Notiz-Indizes und Ordnernamen — nie Titel oder Text.
+- Es läuft immer nur ein Export; ein zweiter Start wird abgelehnt, und
+  `--cleanup` lehnt ab, solange ein Export läuft.
+
+Bedrohungsmodell und Meldeweg für Schwachstellen: [SECURITY.md](SECURITY.md).
+
+## Was exportiert wird — und was nicht
+
+| Inhalt | Status |
+|---|---|
+| Einfacher und formatierter Text (fett, kursiv, unterstrichen, durchgestrichen, Festbreite) | exportiert |
+| Überschriften, Aufzählungen/nummerierte Listen, Links (`http`, `https`, `mailto`, `tel`) | exportiert |
+| Tabellen | exportiert (Verschachtelung und komplexe Layouts ungeprüft) |
+| Bilder (PNG, JPEG, GIF, HEIC → JPEG) | exportiert; große auf 1400 px verkleinert |
+| Leere Notizen | exportiert; mit Hinweis „kein darstellbarer Inhalt“ |
+| Notizen mit gleichem Titel | alle exportiert; das Inhaltsverzeichnis ergänzt das Datum |
+| Passwortgeschützte Notizen | **nicht exportiert** — Apple gibt den Inhalt nicht an die Automatisierung weiter. Titel samt sichtbarem Hinweis; zählt als *übersprungen* (`locked`) |
+| Nicht lesbares / externes Bild | **nicht enthalten**, sichtbarer Platzhalter im Dokument, Notiz zählt als *teilweise* |
+| Andere Anhänge (PDF, Scans, Audio, Zeichnungen) | **nicht enthalten**; Platzhalter im Dokument, Notiz zählt als *teilweise*. Die Erkennung vergleicht die von Notizen gemeldete Anhangzahl mit dem, was im Text ankommt; diese Heuristik ist an echten Daten ungeprüft |
+| Verschachtelte Ordner | über die Ordnerliste des Kontos gelesen; ob Notizen dort verschachtelte Ordner liefert, ist **ungeprüft** |
+| Notizen in „Zuletzt gelöscht“ | bewusst übersprungen (gezählt) |
+| Pages-Darstellung (Schriften, Abstände, Tabellenlayout) | bestimmt der DOCX-Import von Pages; nur in echtem Pages sichtbar — ein paar Notizen stichprobenartig prüfen |
 
 ## Bekannte Grenzen
 
 **Passwortgeschützte Notizen.** Apple gibt den Inhalt gesperrter Notizen
 grundsätzlich nicht an die Automatisierung weiter — unabhängig vom verwendeten
 Werkzeug. Solche Notizen erscheinen im Dokument mit Titel und einem sichtbaren
-Hinweis, damit keine Notiz stillschweigend fehlt. Wer den Inhalt braucht,
+Hinweis und zählen im Bericht als *übersprungen*. Wer den Inhalt braucht,
 entsperrt die Notiz in Apple Notizen und exportiert erneut.
 
 **Große Bilder** werden auf 1400 px längste Kante verkleinert, damit das
@@ -177,12 +246,41 @@ Dokument in Pages flüssig bleibt. Anpassbar über `MAX_PIXELS` in
 **HEIC-Fotos** (vom iPhone) werden über das macOS-Bordmittel `sips` nach JPEG
 gewandelt, weil DOCX das Format nicht kennt.
 
+**Die Pages-Umwandlung lässt sich von außen nicht prüfen.** Das Script prüft, ob
+das DOCX wohlgeformt ist und ob Pages eine Datei erzeugt hat, die nicht mehr
+wächst — nicht, was Pages mit jedem Absatz gemacht hat. Stichproben siehe unten.
+
+**Zeitgesteuerte Läufe** öffnen Pages kurz sichtbar und brauchen die einmal
+interaktiv erteilte Automation-Berechtigung.
+
 ## Wenn etwas klemmt
 
-Antwortet Pages nicht innerhalb von 15 Minuten — etwa weil dort ein Dialog auf
-eine Eingabe wartet — bricht das Script diesen Schritt ab und legt stattdessen
-das DOCX ab. Der Export geht also nie verloren. Ein Blick in Pages und ein
-erneuter Aufruf genügen dann.
+| Symptom | Was tun |
+|---|---|
+| `✗ Kein Zugriff auf Apple Notizen` (Exit 1) | Systemeinstellungen → Datenschutz & Sicherheit → Automation: dem Terminal die Steuerung von Notizen (und Pages) erlauben, dann erneut starten. |
+| `Der Zielordner ist nicht beschreibbar` (Exit 1) | iCloud Drive abgemeldet/deaktiviert oder Ordner mit restriktiven Rechten. Beheben und erneut starten; es wurde nichts geschrieben. |
+| `Pages hat nicht rechtzeitig geantwortet` (Exit 3) | Vermutlich wartet in Pages ein Dialog auf eine Eingabe (nach 30 Minuten wird der Schritt abgebrochen). Dialog schließen und erneut starten. Das DOCX wird ersatzweise abgelegt. |
+| Exit 3, Bericht nennt `image_lost` / `attachment_unsupported` | Diese Inhalte fehlen im Dokument (Platzhalter zeigen die Stelle). Das Original steht in Apple Notizen. |
+| `Es läuft bereits ein Export` | Abwarten; ist der Prozess weg, wird die verwaiste Sperre beim nächsten Start ersetzt. |
+| Reste `export-notes-stage-…` im Pages-Ordner | Entstehen nur nach hartem Abbruch (Stromausfall, `kill -9`). Sie gehören zu einem früheren Lauf und dürfen von Hand gelöscht werden. |
+
+**Fehlgeschlagenen Export gefahrlos wiederholen.** Einfach `./export-notes` erneut
+aufrufen. Nichts wird überschrieben: das neue Ergebnis liegt neben dem früheren
+als `Apple Notes Gesamtexport (2).pages`. Die unvollständige frühere Datei
+löschst du selbst, wenn du sie nicht mehr brauchst. `--status` zeigt, was sich
+seit dem letzten nicht fehlgeschlagenen Vollexport geändert hat.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests -t . -v   # gemockte Unit- und Integrationstests
+python3 tests/mutation_check.py                 # erkennen die Tests absichtlich kaputten Code?
+python3 tests/secret_scan.py --history          # Secret-Scan
+```
+
+Die Tests nutzen synthetische Notizen und ein vorgetäuschtes `osascript`; sie
+berühren deine Apple Notizen nie. Einzelheiten, Testebenen und die manuelle
+Ende-zu-Ende-Checkliste: [docs/TESTING.md](docs/TESTING.md).
 
 ## Wenn du das Ergebnis selbst überprüfen willst
 
@@ -205,11 +303,14 @@ lib/extract.js         liest die Notizen (JXA, nur lesend) → HTML + manifest.j
 lib/build_docx.py      baut daraus ein DOCX (nur Standardbibliothek + PIL)
 lib/to_pages.js        lässt Pages das DOCX nativ als .pages sichern
 lib/pruefe_docx.py     prüft das DOCX, bevor Pages es zu sehen bekommt
-lib/report.py          Abgleich gefunden / übernommen / fehlgeschlagen
+lib/report.py          Abgleich, Status und JSON-Bericht
+lib/safe_move.py       Verschieben ohne je zu überschreiben
 lib/diff_manifest.py   Vergleich mit dem letzten Export (--status)
 lib/zeitplan.sh        richtet den launchd-Zeitplan ein und wieder ab
 work/                  Zwischenstand und Manifest (darf gelöscht werden)
-logs/                  ein Protokoll je Lauf
+logs/                  je Lauf ein Protokoll und ein JSON-Bericht
+tests/                 gemockte Tests, Fakes, Mutations- und Secret-Check
+docs/                  Berichtsschema, Testanleitung
 ```
 
 ### Warum der Umweg über DOCX

@@ -1,0 +1,81 @@
+#!/bin/bash
+# Test double for /usr/bin/osascript — MOCK, never talks to Apple Notes or Pages.
+#
+# Tests put this directory first in PATH so that export-notes cannot reach the
+# real Notes/Pages. Behaviour is controlled by environment variables:
+#
+#   FAKE_NOTES_ACCESS    ok (default) | denied      automation permission for Notes
+#   FAKE_PAGES_INSTALLED true (default) | false
+#   FAKE_NOTES_FIXTURE   directory with manifest.json + notes/*.html (synthetic)
+#   FAKE_EXTRACT         ok (default) | fail | silent (exit 0, writes nothing)
+#   FAKE_PAGES           ok (default) | fail | nofile | fmtfail | hang
+#   FAKE_CALL_LOG        file that receives one line per call (no note content)
+set -u
+
+[ -n "${FAKE_CALL_LOG:-}" ] && echo "osascript $*" >>"$FAKE_CALL_LOG"
+
+if [ "${1:-}" = "-e" ]; then
+  case "${2:-}" in
+    *com.apple.Notes*)
+      if [ "${FAKE_NOTES_ACCESS:-ok}" = "denied" ]; then
+        echo "execution error: Not authorized to send Apple events to Notes. (-1743)" >&2
+        exit 1
+      fi
+      echo 1; exit 0 ;;
+    *com.apple.Pages*)
+      echo "${FAKE_PAGES_INSTALLED:-true}"; exit 0 ;;
+  esac
+  exit 0
+fi
+
+if [ "${1:-}" = "-l" ] && [ "${2:-}" = "JavaScript" ]; then
+  script="${3:-}"
+  case "$script" in
+    */extract.js)
+      work="$4"
+      if [ "${FAKE_EXTRACT:-ok}" = "fail" ]; then
+        echo "execution error: Notes got an error: Application isn't running. (-600)" >&2
+        exit 1
+      fi
+      [ "${FAKE_EXTRACT:-ok}" = "silent" ] && exit 0
+      mkdir -p "$work/notes"
+      cp "$FAKE_NOTES_FIXTURE/manifest.json" "$work/manifest.json"
+      cp "$FAKE_NOTES_FIXTURE"/notes/*.html "$work/notes/" 2>/dev/null
+      exit 0 ;;
+    */to_pages.js)
+      docx="$4"; ziel="$5"; container="$6"; formate="${7:-pages}"
+      mkdir -p "$container"
+      case "${FAKE_PAGES:-ok}" in
+        fail)  echo "execution error: Pages got an error. (-1)" >&2; exit 1 ;;
+      esac
+      base="$(basename "$ziel")"; base="${base%.pages}"
+      if [ "${FAKE_PAGES:-ok}" = "hang" ]; then
+        echo "partial" >"$container/$base.pages"      # half-written file, then Pages hangs
+        sleep 30; exit 0
+      fi
+      IFS=',' read -r -a fmts <<<"$formate"
+      for f in "${fmts[@]}"; do
+        case "$f" in
+          pages)
+            if [ "${FAKE_PAGES:-ok}" = "nofile" ]; then
+              printf 'pages\t%s\n' "$container/$base.pages"       # claims success, no file
+            else
+              cp "$docx" "$container/$base.pages"
+              printf 'pages\t%s\n' "$container/$base.pages"
+            fi ;;
+          pdf|epub|word|text)
+            ext="$f"; [ "$f" = "word" ] && ext="docx"; [ "$f" = "text" ] && ext="txt"
+            if [ "${FAKE_PAGES:-ok}" = "fmtfail" ] && [ "$f" = "pdf" ]; then
+              printf '%s\tFEHLER: Datei erschien nicht\n' "$f"
+            else
+              echo "synthetic $f" >"$container/$base.$ext"
+              printf '%s\t%s\n' "$f" "$container/$base.$ext"
+            fi ;;
+        esac
+      done
+      exit 0 ;;
+  esac
+fi
+
+echo "fake osascript: unexpected call: $*" >&2
+exit 99

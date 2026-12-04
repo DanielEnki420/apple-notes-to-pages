@@ -14,6 +14,7 @@ Herunterskalieren grosser Bilder). Keine Netzwerkzugriffe.
 
 import base64, io, json, os, re, subprocess, sys, tempfile, zipfile
 from html.parser import HTMLParser
+from urllib.parse import quote
 from datetime import datetime
 
 try:
@@ -32,11 +33,20 @@ EMU_PER_PX   = 9525
 MAX_IMG_W    = 5486400        # 6,0 Zoll nutzbare Textbreite (A4 minus Raender)
 MAX_IMG_H    = 7315200        # 8,0 Zoll, damit ein Bild nicht mehrseitig wird
 MAX_PIXELS   = 1400           # groesste Kantenlaenge nach dem Skalieren
-XML_BAD      = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
+# Zeichen, die in XML 1.0 nicht vorkommen duerfen: Steuerzeichen, einzelne
+# Surrogate und die Nichtzeichen U+FFFE/U+FFFF. Ein einziges davon in einer
+# Notiz machte sonst das ganze Dokument ungueltig.
+XML_BAD      = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\ufffe\uffff]')
+URL_SAFE     = "!#$%&'()*+,/:;=?@[]~-._"
+NOTE_FILE_RE = re.compile(r'^[0-9]{5,}\.html$')   # so benennt extract.js die Dateien
 
 def esc(t):
     """XML-sicher machen und Steuerzeichen entfernen."""
     return XML_BAD.sub('', t).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+
+def esc_attr(t):
+    """Wie esc(), zusaetzlich fuer Attributwerte (Anfuehrungszeichen)."""
+    return esc(t).replace('"', '&quot;').replace("'", '&apos;')
 
 # ---------------------------------------------------------------- Parser ----
 
@@ -81,7 +91,8 @@ class NotesHTMLParser(HTMLParser):
         self.link = None
         self.list_stack = []          # ('ul'|'ol', level)
         self.pending_kind = 'p'
-        self.failed_images = []
+        self.failed_images = []      # Codes nicht uebernommener Bilder/Anhaenge
+        self.object_stack = []       # je offenes <object>: enthielt es ein Bild?
         self.in_table = 0
         self.table_rows = None
         self.row = None
@@ -138,6 +149,12 @@ class NotesHTMLParser(HTMLParser):
         if tag == 'img':
             self.handle_image(a.get('src', ''))
             return
+        if tag == 'object':
+            self.object_stack.append(False)
+            return
+        if tag in ('embed', 'audio', 'video', 'iframe'):
+            self.lose_attachment()
+            return
         if tag in self.INLINE:
             self._oeffne(tag, self.INLINE[tag])
         elif tag == 'a':
@@ -183,6 +200,12 @@ class NotesHTMLParser(HTMLParser):
             self.row.append([])          # neue Zelle = eigene Blockliste
 
     def handle_endtag(self, tag):
+        if tag == 'object':
+            # Ein <object> ohne Bild darin ist ein Anhang, den wir nicht
+            # darstellen koennen (PDF, Audio, Scan ...).
+            if self.object_stack and not self.object_stack.pop():
+                self.lose_attachment()
+            return
         if tag in self.INLINE or tag in ('span', 'font'):
             self._schliesse(tag)
         elif tag == 'a':
@@ -212,28 +235,42 @@ class NotesHTMLParser(HTMLParser):
             self.add_text(data)
 
     # -- Bilder ------------------------------------------------------------
+    def lose(self, code, label):
+        """Nicht uebernommenen Inhalt festhalten: im Bericht UND als sichtbarer
+        Platzhalter im Dokument. Nichts darf stillschweigend verschwinden."""
+        self.flush()
+        self.failed_images.append(code)
+        self.target().append(Block('p', [Run(label, i=True)]))
+
     def handle_image(self, src):
+        if self.object_stack:
+            self.object_stack[-1] = True      # das Objekt enthaelt ein Bild
         if not src.startswith('data:'):
-            self.failed_images.append('externe Quelle')
+            self.lose('external_source', t('[Bild nicht übernommen: externe Quelle]',
+                                           '[Image not included: external source]'))
             return
         m = re.match(r'data:image/([A-Za-z0-9.+-]+);base64,(.*)', src, re.S)
         if not m:
             # Notes liefert fuer manche Anhaenge "data:(null);base64,(null)":
             # das Medium ist auf diesem Geraet nicht (mehr) verfuegbar.
-            self.failed_images.append('von Notizen nicht geliefert')
+            self.lose('not_delivered', t('[Bild nicht übernommen: von Notizen nicht geliefert]',
+                                         '[Image not included: not delivered by Notes]'))
             return
         ext = m.group(1).lower()
         if ext == 'jpeg': ext = 'jpg'
         try:
             raw = base64.b64decode(m.group(2), validate=False)
         except Exception:
-            return
+            raw = b''
         if not raw:
+            self.lose('undecodable', t('[Bild nicht übernommen: nicht lesbar]',
+                                       '[Image not included: unreadable]'))
             return
         self.flush()
         data, w_px, h_px, ext = process_image(raw, ext)
         if data is None:
-            self.failed_images.append(ext or 'unbekannt')
+            self.lose('unsupported_format', t('[Bild nicht übernommen: Format nicht unterstützt]',
+                                              '[Image not included: unsupported format]'))
             return
         w_emu = w_px * EMU_PER_PX
         h_emu = h_px * EMU_PER_PX
@@ -244,6 +281,11 @@ class NotesHTMLParser(HTMLParser):
         blk = Block('img')
         blk.image = (data, ext, max(w_emu, 1), max(h_emu, 1))
         self.target().append(blk)
+
+    def lose_attachment(self):
+        self.lose('attachment_unsupported',
+                  t('[Anhang nicht übernommen: Typ nicht unterstützt]',
+                    '[Attachment not included: type not supported]'))
 
 
 def sips_info(pfad):
@@ -428,8 +470,10 @@ class DocxBuilder:
             if r.s: props.append('<w:strike/>')
             if r.mono: props.append('<w:sz w:val="20"/>')
             marken = ''.join(props)
-            if r.link and r.link.startswith(('http://', 'https://', 'mailto:')):
-                rid = self.add_hyperlink(r.link)
+            if r.link and r.link.startswith(('http://', 'https://', 'mailto:', 'tel:')):
+                # Leerzeichen, Anfuehrungszeichen und Steuerzeichen im Ziel
+                # prozentkodieren, statt sie ins XML zu uebernehmen.
+                rid = self.add_hyperlink(quote(r.link.strip(), safe=URL_SAFE))
                 out.append('<w:hyperlink r:id="%s"><w:r><w:rPr>'
                            '<w:rStyle w:val="Hyperlink"/>%s</w:rPr>'
                            '<w:t xml:space="preserve">%s</w:t></w:r></w:hyperlink>'
@@ -710,11 +754,46 @@ def main():
 
     with open(os.path.join(work_dir, 'manifest.json'), encoding='utf-8') as fh:
         manifest = json.load(fh)
-    notes = sortiere(manifest['notes'], modus)
+
+    # Eintraege des Manifests nicht blind vertrauen: der Dateiname wird zu
+    # einem Pfad und der Index zu einem Lesezeichen. Nur die Form akzeptieren,
+    # die extract.js erzeugt — sonst liesse sich ueber ein manipuliertes
+    # Manifest eine beliebige Datei ins Dokument ziehen ("../").
+    notes, rejected = [], []
+    for n in manifest['notes']:
+        if (isinstance(n, dict) and isinstance(n.get('index'), int)
+                and not isinstance(n.get('index'), bool)
+                and isinstance(n.get('file'), str)
+                and NOTE_FILE_RE.match(n['file'])):
+            notes.append(n)
+        else:
+            rejected.append(n)
+    notes = sortiere(notes, modus)
 
     doc = DocxBuilder()
-    report = {'total': len(notes), 'ok': 0, 'failed': [], 'empty': [],
-              'locked': [], 'lost_images': [], 'images': 0}
+    report = {'total': len(notes) + len(rejected), 'ok': 0, 'failed': [],
+              'empty': [], 'locked': [], 'lost_images': [], 'images': 0,
+              'results': []}
+    # Ergebnis je Notiz: complete | partial | failed, mit maschinenlesbaren
+    # Gruenden. Enthaelt nie Titel oder Inhalt.
+    RANG = {'complete': 0, 'partial': 1, 'failed': 2}
+
+    def ergebnis(n):
+        res = {'index': n.get('index') if isinstance(n, dict) else None,
+               'status': 'complete', 'reasons': []}
+        report['results'].append(res)
+        return res
+
+    def urteil(res, status, grund):
+        if RANG[status] > RANG[res['status']]:
+            res['status'] = status
+        if grund not in res['reasons']:
+            res['reasons'].append(grund)
+
+    for n in rejected:
+        urteil(ergebnis(n), 'failed', 'invalid_manifest_entry')
+        report['failed'].append({'title': '?', 'id': None,
+                                 'grund': 'Manifest-Eintrag ungueltig'})
 
     # ---- Titelseite ----
     doc.para([Run(t('Apple Notes Gesamtexport', 'Apple Notes Export'))], style='Title')
@@ -772,6 +851,7 @@ def main():
     for n in notes:
         title = n['title'] or t('(ohne Titel)', '(untitled)')
         path = os.path.join(work_dir, 'notes', n['file'])
+        res = ergebnis(n)
         if n.get('locked'):
             doc.para([Run(title)], style='Heading1',
                      bookmark='note%d' % n['index'], page_break=True)
@@ -791,6 +871,12 @@ def main():
                             'after entering the password.'))])
             report['locked'].append({'title': title, 'id': n.get('id'),
                                      'folder': n.get('folder')})
+            # Apple gibt den Inhalt gesperrter Notizen bewusst nicht heraus.
+            # Das ist weder ein Fehler noch ein Teilexport, sondern eine
+            # gezielt ausgelassene Notiz: eigene Kategorie "skipped", sichtbar
+            # im Bericht und als Titel samt Hinweis im Dokument.
+            res['status'] = 'skipped'
+            res['reasons'] = ['locked']
             report['ok'] += 1
             continue
 
@@ -798,8 +884,14 @@ def main():
             with open(path, encoding='utf-8', errors='replace') as fh:
                 raw = fh.read()
         except Exception as e:
+            doc.para([Run(title)], style='Heading1',
+                     bookmark='note%d' % n['index'], page_break=True)
+            doc.para([Run(t('(Inhalt nicht übernommen: Datei nicht lesbar)',
+                            '(Content not included: file unreadable)'))],
+                     style='NoteMeta')
             report['failed'].append({'title': title, 'id': n.get('id'),
                                      'grund': 'HTML nicht lesbar: %s' % e})
+            urteil(res, 'failed', 'html_unreadable')
             continue
 
         # Ueberschrift 1 + Bookmark (Sprungziel des Inhaltsverzeichnisses)
@@ -816,6 +908,15 @@ def main():
         if meta:
             doc.para([Run(' · '.join(meta))], style='NoteMeta')
 
+        # extract.js meldet in "warning", wenn der Text einer Notiz nicht
+        # gelesen werden konnte. Ein leeres Ergebnis ist dann kein leerer
+        # Inhalt, sondern fehlender Inhalt.
+        if n.get('warning'):
+            doc.para([Run(t('(Der Text dieser Notiz konnte nicht gelesen werden.)',
+                            '(The text of this note could not be read.)'))],
+                     style='NoteMeta')
+            urteil(res, 'partial', 'body_unreadable')
+
         try:
             before_media = len(doc.media)
             parser = NotesHTMLParser()
@@ -823,15 +924,29 @@ def main():
             parser.close()
             parser.flush()
             blocks = parser.blocks
-            if not blocks:
+            if not blocks and not n.get('warning'):
                 doc.para([Run(t('(Diese Notiz enthält keinen darstellbaren Inhalt.)',
                                 '(This note has no displayable content.)'))],
                          style='NoteMeta')
                 report['empty'].append({'title': title, 'id': n.get('id')})
             render_blocks(doc, blocks)
             report['images'] += len(doc.media) - before_media
-            for fmt in parser.failed_images:
-                report['lost_images'].append({'title': title, 'format': fmt})
+            for code in parser.failed_images:
+                report['lost_images'].append({'title': title, 'format': code})
+                urteil(res, 'partial',
+                       'attachment_unsupported' if code == 'attachment_unsupported'
+                       else 'image_lost')
+            # Anhaenge, die Notes meldet, die im HTML aber gar nicht auftauchen
+            # (Scans, PDFs, Zeichnungen ...), wuerden sonst unbemerkt fehlen.
+            # Vorsichtige Heuristik, an echten Notizen nicht verifiziert.
+            angekuendigt = n.get('attachments')
+            if isinstance(angekuendigt, int) and angekuendigt > 0:
+                gesehen = (len(doc.media) - before_media) + len(parser.failed_images)
+                if angekuendigt > gesehen:
+                    doc.para([Run(t('[Anhang nicht übernommen: im Notiztext nicht enthalten]',
+                                    '[Attachment not included: not present in the note text]'),
+                                  i=True)])
+                    urteil(res, 'partial', 'attachment_unsupported')
             report['ok'] += 1
         except Exception as e:
             doc.para([Run(t('(Inhalt konnte nicht vollständig umgewandelt werden: %s)',
@@ -839,6 +954,7 @@ def main():
                      style='NoteMeta')
             report['failed'].append({'title': title, 'id': n.get('id'),
                                      'grund': 'Umwandlung fehlgeschlagen: %s' % e})
+            urteil(res, 'failed', 'conversion_error')
 
     # ---- Paket schreiben ----
     doc_xml = DOC_OPEN + ''.join(doc.body) + DOC_CLOSE
@@ -849,7 +965,7 @@ def main():
     for rid, typ, target, mode in doc.rels:
         m = ' TargetMode="External"' if mode else ''
         rels.append('<Relationship Id="%s" Type="%s" Target="%s"%s/>'
-                    % (rid, typ, esc(target), m))
+                    % (rid, typ, esc_attr(target), m))
     rels.append('</Relationships>')
 
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
