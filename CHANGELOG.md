@@ -8,6 +8,14 @@ at `f858693`.
 
 ## [Unreleased]
 
+### Fixed
+- EPUB metadata followed no setting: language was always `de` and the author
+  always "Apple Notizen". They now follow the document language (`--lang` /
+  system language): `en` → "Apple Notes" / "Apple Notes Export", `de` →
+  "Apple Notizen" / "Apple Notes Gesamtexport"; the title matches the file name.
+  Whether Pages writes these properties into the EPUB is unverified on real
+  Pages (mock tests only).
+
 ## [0.2.0] — 2026-12-04
 
 ### Changed (behaviour that scripts may notice)

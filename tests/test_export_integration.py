@@ -275,6 +275,14 @@ class TestPartial(Base):
         for name in ('Recently Deleted', 'Zuletzt gelöscht', 'Eliminate'):
             self.assertIn(name, calls[0])
 
+    def test_document_language_is_passed_to_pages(self):
+        for lang in ('en', 'de'):
+            self.fixture_with(simple(1))
+            self.run_export('--formats', 'pages,epub', '--lang', lang)
+            with open(self.call_log, encoding='utf-8') as fh:
+                call = [l.rstrip('\n') for l in fh if 'to_pages.js' in l][-1]
+            self.assertTrue(call.endswith(' ' + lang), call)
+
     def test_requested_pdf_missing_is_partial(self):  # scenario 3/16
         self.fixture_with(simple(1))
         p = self.run_export('--formats', 'pages,pdf', FAKE_PAGES='fmtfail')

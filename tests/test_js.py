@@ -172,6 +172,27 @@ class TestToPages(JsCase):
         res = self.harness('to_pages', self.scenario(saveMode='nofile'))
         self.assertTrue([l for l in self.lines(res) if l[0] == 'pages'][0][1].startswith('FEHLER'))
 
+    def epub_meta(self, **kw):
+        res = self.harness('to_pages', self.scenario(formats='epub', **kw))
+        self.assertIsNone(res['threw'], res)
+        return res['calls']['exportProps'][0]
+
+    def test_epub_metadata_follows_english_document_language(self):
+        m = self.epub_meta(lang='en')
+        self.assertEqual((m['language'], m['author'], m['title']),
+                         ('en', 'Apple Notes', 'Apple Notes Export'))
+
+    def test_epub_metadata_follows_german_document_language(self):
+        m = self.epub_meta(lang='de')
+        self.assertEqual((m['language'], m['author'], m['title']),
+                         ('de', 'Apple Notizen', 'Apple Notes Gesamtexport'))
+
+    def test_epub_metadata_without_language_keeps_previous_default(self):
+        self.assertEqual(self.epub_meta()['language'], 'de')
+
+    def test_epub_metadata_unknown_language_falls_back_to_english(self):
+        self.assertEqual(self.epub_meta(lang='xx')['language'], 'en')
+
     def test_one_format_failing_does_not_hide_the_others(self):
         res = self.harness('to_pages', self.scenario(exportThrows=['PDF']))
         got = dict(self.lines(res))

@@ -127,7 +127,7 @@ function runToPages() {
   let clock = 0;
   const vfs = {};                       // path -> {size schedule}
   (s.preexisting || []).forEach(p => { vfs[p] = { size: [10], born: -1, content: 'USER FILE' }; });
-  const calls = { open: 0, export: [], save: [], close: [], delays: 0 };
+  const calls = { open: 0, export: [], exportProps: [], save: [], close: [], delays: 0 };
   function sizeOf(p) {
     const e = vfs[p]; if (!e) return null;
     if (e.never) return null;
@@ -144,6 +144,7 @@ function runToPages() {
     open: () => { calls.open++; if (s.openThrows) throw new Error('Pages could not open the file'); return doc; },
     export: (d, o) => {
       calls.export.push(o.to);
+      calls.exportProps.push(o.withProperties || {});
       if (s.exportThrows && s.exportThrows.indexOf(o.as) !== -1) throw new Error('export failed: ' + o.as);
       if (vfs[o.to] && vfs[o.to].content === 'USER FILE') vfs[o.to].content = 'OVERWRITTEN';
       const mode = (s.exportMode || {})[o.as] || 'ok';
@@ -164,7 +165,8 @@ function runToPages() {
   };
   loadScript('to_pages.js', ctx);
   const out = { threw: null };
-  try { out.returned = ctx.run([s.docx, s.stageBase, s.container, s.formats, s.quality || 'Good']); }
+  try { out.returned = ctx.run([s.docx, s.stageBase, s.container, s.formats, s.quality || 'Good'].concat(
+    s.lang === undefined ? [] : [s.lang])); }
   catch (e) { out.threw = String(e.message || e); }
   out.calls = calls;
   out.userFile = (vfs[(s.preexisting || [])[0]] || {}).content || null;

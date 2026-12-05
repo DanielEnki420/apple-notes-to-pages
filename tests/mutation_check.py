@@ -100,6 +100,8 @@ MUTATIONS = [
      "if fatal or not ok_formats or counts['complete'] + counts['partial'] == 0:",
      "if fatal or not ok_formats or (counts['complete'] + counts['partial'] == 0 and counts['failed'] > 0):",
      [REPORT, INT + '.TestPartial']),
+    ('M23', 'EPUB metadata language hardcoded again', 'lib/to_pages.js',
+     "opt.language = meta.language;", "opt.language = 'de';", [JS + '.TestToPages']),
 ]
 
 
